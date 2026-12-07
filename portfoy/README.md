@@ -48,6 +48,14 @@ Gerçek para kullanmaz. Connors RSI(2) SPY: RSI2<10 ve fiyat>SMA200 → al; kapa
 Backtest 2008→2026: ücretsiz +%5,5/yıl, Midas ücretiyle +%0,2/yıl, maxDD −%30 (BIL aynı dönem +%1,3, son 1 yıl +%3,7).
 Her sabah raporda aynı 500 $'ın BIL'deki değeriyle yan yana gösterilir. Karar noktası: 3 ay (2027-02-25).
 
+## Faizsiz profil (`profil: "faizsiz"` — portfoy.json; henüz ETKİN DEĞİL)
+Faiz içeren araçlar çıkarıldı: BIL (hazine bonosu), NTSX (tahvil vadelisi), DBMF (T-bill teminatı).
+- Çekirdek %50: SPUS %50 (şer'i ABD hisse) · GLD %30 · SPSK %20 (sukuk)
+- Uydu %50: SPUS, UMMA (ABD dışı şer'i), SPRE (şer'i gayrimenkul), GLD, SLV · güvenli liman SPSK · kripto yok
+- Backtest (`arastirma/faizsiz_test.py`): uzun 2008→ (vekilli) CAGR 7,8% · Sharpe 0,72 · MaxDD −21% (standart: 9,0% · 0,81 · −19%);
+  kısa 2021→ (gerçek ETF) CAGR 11,4% · Sharpe 0,91 · MaxDD −20%. Fark: kriz alfası (DBMF) yok, sukuk vekili %0 nakit.
+- Geçiş: portfoy.json'da "profil": "faizsiz" ve "son_dengeleme": null → ertesi rapor geçiş emirlerini üretir.
+
 ## Dosyalar
 - `portfolio_engine.py` — veri (yfinance → yedek doğrudan Yahoo API, tekrar denemeli), sinyal, karar, rapor, durum (`portfoy.json`, atomik yazım).
 - `telegram_notifier.py` — Telegram Bot API, parçalama + 429/ağ hatası toleransı.

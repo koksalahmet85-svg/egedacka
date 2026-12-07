@@ -69,6 +69,26 @@ CONFIG = {
 }
 
 
+# Profiller: "standart" (yukarıdaki CONFIG) ve "faizsiz" (faiz içeren araç yok: hazine bonosu, tahvil
+# vadelisi ve T-bill teminatlı fonlar çıkarıldı). Etkin profil portfoy.json "profil" alanından veya
+# CLOUE_PROFIL ortam değişkeninden seçilir.
+PROFILES = {
+    "standart": dict(CONFIG),
+    "faizsiz": {**CONFIG,
+                "core": {"SPUS": 0.50, "GLD": 0.30, "SPSK": 0.20},   # şer'i ABD hisse · altın · sukuk
+                "core_weight": 0.50,
+                "risky": ["SPUS", "UMMA", "SPRE", "GLD", "SLV"],      # ABD · ABD dışı · gayrimenkul · altın · gümüş
+                "crypto": [],
+                "cash": "SPSK"},                                       # güvenli liman: sukuk (BIL yerine)
+}
+
+
+def use_profile(name: str) -> None:
+    """CONFIG'i yerinde günceller; varsayılan argüman olarak CONFIG kullanan tüm fonksiyonlar etkilenir."""
+    prof = PROFILES[name]
+    CONFIG.clear(); CONFIG.update(prof)
+
+
 def universe(cfg=CONFIG) -> list[str]:
     return list(dict.fromkeys(list(cfg["core"]) + cfg["risky"] + cfg["crypto"] + [cfg["cash"]]))
 
@@ -162,10 +182,11 @@ STALE: dict[str, str] = {}
 
 
 def fetch_prices(cfg=CONFIG, start: str | None = None, period: str = "2y",
-                 drop_partial: bool = True) -> tuple[pd.DataFrame, pd.DataFrame]:
+                 drop_partial: bool = True, extra=()) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Düzeltilmiş (adj) ve ham (close) kapanışlar; takvim = ETF işlem günleri."""
-    data = {t: fetch_one(t, start, period) for t in universe(cfg)}
-    etfs = [t for t in universe(cfg) if t not in cfg["crypto"]]
+    tickers = list(dict.fromkeys(universe(cfg) + list(extra)))   # extra: profil dışı elde tutulanlar (geçiş)
+    data = {t: fetch_one(t, start, period) for t in tickers}
+    etfs = [t for t in tickers if t not in cfg["crypto"]]
     # takvim: ETF'lerin en az yarısının verisi olan günler; tek tük gecikmeli ETF'ler (Yahoo bazen
     # küçük ETF'lerin son barını geç yayınlar) en fazla 3 gün ileri doldurulur ve raporda işaretlenir
     panel = pd.concat([data[t]["adj"] for t in etfs], axis=1)
@@ -182,7 +203,7 @@ def fetch_prices(cfg=CONFIG, start: str | None = None, period: str = "2y",
                 data[t] = pd.concat([data[t], add]).sort_index()
     def align(col):
         return pd.DataFrame({t: data[t][col].reindex(cal.union(data[t].index)).ffill(limit=3).reindex(cal)
-                             for t in universe(cfg)}).dropna()
+                             for t in tickers}).dropna()
     adj, close = align("adj"), align("close")
     if drop_partial:  # seans bitmeden çalışırsa bugünün yarım barını at
         ny = dt.datetime.now(ZoneInfo("America/New_York"))
@@ -388,7 +409,7 @@ def format_context(c: dict | None) -> list[str]:
 
 
 def format_report(r: dict, cfg=CONFIG) -> str:
-    L = [f"Cloue Portföy · son kapanış {r['date']}",
+    L = [f"Cloue Portföy{' (FAİZSİZ)' if cfg.get('cash') == 'SPSK' else ''} · son kapanış {r['date']}",
          f"Değer {r['value']:,.2f} $ · Yatırılan {r['invested']:,.0f} $ · Getiri {r['ret']:+.2%} · Zirveden {r['dd']:.2%}", ""]
     if r["orders"]:
         L.append(f"⚠️ İŞLEM GÜNÜ — {r['reason']}")
@@ -440,7 +461,8 @@ def main(argv=None) -> int:
         send = send_message
     try:
         st = load_state()
-        adj, close = fetch_prices()
+        use_profile(os.environ.get("CLOUE_PROFIL") or st.get("profil", "standart"))
+        adj, close = fetch_prices(extra=st["pozisyonlar"].keys())
         r = decide(st, adj, close)
         r["context"] = market_context()
         text = format_report(r)
