@@ -1,10 +1,12 @@
 {
-  "nakit": 499.77665886983795,
+  "nakit": 501.6208443024741,
   "adet": 0.0,
   "pozisyonda": false,
-  "son_gun": "2026-12-23",
+  "son_gun": "2026-12-24",
   "bil_referans": 91.63999938964844,
   "islemler": [],
   "baslangic": "2026-11-25",
-  "ucret_toplam": 0.0
+  "ucret_toplam": 0.0,
+  "nakit_gun": "2026-11-25",
+  "nakit_tutar": 500.0
 }

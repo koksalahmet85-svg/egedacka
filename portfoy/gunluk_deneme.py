@@ -54,11 +54,12 @@ def step(adj: pd.DataFrame, close: pd.DataFrame) -> dict:
     if st["baslangic"] is None:
         st["baslangic"], st["bil_referans"] = day, float(bil.iloc[-1])
     if st["son_gun"] != day:
-        # boşta geçen günlerin BIL faizi
-        if st["son_gun"] and not st["pozisyonda"]:
-            prev = bil[bil.index <= pd.Timestamp(st["son_gun"])]
-            if len(prev):
-                st["nakit"] *= float(bil.iloc[-1] / prev.iloc[-1])
+        # boşta geçen sürenin BIL getirisi: nakite geçilen günden bugüne, GÜNCEL düzeltilmiş seriyle
+        if not st["pozisyonda"]:
+            st.setdefault("nakit_gun", st["baslangic"]); st.setdefault("nakit_tutar", st["nakit"])
+            base = bil[bil.index >= pd.Timestamp(st["nakit_gun"])]
+            if len(base):
+                st["nakit"] = st["nakit_tutar"] * float(bil.iloc[-1] / base.iloc[0])
         if not st["pozisyonda"] and rsi < 10 and float(spy.iloc[-1]) > sma200:
             st["adet"] = (st["nakit"] - FEE) / px
             st["nakit"], st["pozisyonda"] = 0.0, True
@@ -67,6 +68,7 @@ def step(adj: pd.DataFrame, close: pd.DataFrame) -> dict:
         elif st["pozisyonda"] and float(spy.iloc[-1]) > sma5:
             st["nakit"] = st["adet"] * px - FEE
             st["adet"], st["pozisyonda"] = 0.0, False
+            st["nakit_gun"], st["nakit_tutar"] = day, st["nakit"]
             st["ucret_toplam"] += FEE
             action = f"SAT SPY @ {px:.2f}"
         if action != "bekle":
@@ -74,7 +76,10 @@ def step(adj: pd.DataFrame, close: pd.DataFrame) -> dict:
         st["son_gun"] = day
         STATE.write_text(json.dumps(st, indent=2, ensure_ascii=False))
     value = st["nakit"] + st["adet"] * px
-    bil_value = START_CAPITAL * float(bil.iloc[-1]) / st["bil_referans"]
+    # BIL temettü günlerinde Yahoo geçmiş düzeltilmiş fiyatları yeniden hesaplar; sabit referans değeri
+    # bayatlar. Bu yüzden karşılaştırma başlangıç TARİHİNDEKİ güncel düzeltilmiş fiyatla yapılır.
+    ref = bil[bil.index >= pd.Timestamp(st["baslangic"])]
+    bil_value = START_CAPITAL * float(bil.iloc[-1]) / float(ref.iloc[0]) if len(ref) else START_CAPITAL
     return {"gun": day, "deger": value, "bil_deger": bil_value, "aksiyon": action, "rsi": rsi,
             "pozisyonda": st["pozisyonda"], "islem_sayisi": len(st["islemler"]),
             "ucret": st["ucret_toplam"], "baslangic": st["baslangic"]}
