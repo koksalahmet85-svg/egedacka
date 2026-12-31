@@ -114,6 +114,20 @@ def test_pending_exit_repeats_until_sold():
     assert r["reason"].startswith("BEKLEYEN") and any(o["side"] == "SAT" and o["ticker"] == "VEA" for o in r["orders"])
 
 
+
+
+def test_suspect_drop_not_counted():
+    adj = prices(n=300); adj.iloc[-1, adj.columns.get_loc("DBMF")] *= 0.94   # tek günlük -%6 (temettü düşümü gibi)
+    pe.SUSPECT = {"DBMF": -0.06}
+    px = adj.iloc[-1]; rot = {"DBMF": 1/3, "BIL": 2/3}; tgt = pe.combine(rot, CFG)
+    pos = {t: w * 1000 / px[t] for t, w in tgt.items()}
+    st = state(nakit=0.0, pozisyonlar=pos, rotasyon=rot, son_dengeleme=str(adj.index[-1].date()),
+               alt_sayac={"DBMF": 2}, son_sayac_gunu="2000-01-01")
+    pe.decide(st, adj, adj, CFG)
+    pe.SUSPECT = {}
+    assert st["alt_sayac"].get("DBMF", 0) == 2   # artmadı
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

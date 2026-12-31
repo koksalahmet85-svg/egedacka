@@ -179,6 +179,7 @@ def check_data(adj: pd.DataFrame, raw: dict, cfg=CONFIG) -> None:
 
 
 STALE: dict[str, str] = {}
+SUSPECT: dict[str, float] = {}   # son günü olağandışı düşen ETF'ler (olası düzeltilmemiş temettü düşümü)
 
 
 def fetch_prices(cfg=CONFIG, start: str | None = None, period: str = "2y",
@@ -211,6 +212,16 @@ def fetch_prices(cfg=CONFIG, start: str | None = None, period: str = "2y",
             today = pd.Timestamp(ny.date())
             adj, close = adj[adj.index < today], close[close.index < today]
     check_data(adj, data, cfg)
+    # Yahoo, temettü (ör. DBMF'nin yıl sonu dağıtımı) günü düzeltilmiş fiyatı geç günceller: fiyat
+    # temettü kadar düşmüş görünür. Son gün düşüşü >%3 ve 60g oynaklığın >4 katıysa şüpheli say.
+    global SUSPECT
+    r = adj.pct_change()
+    dvol = r.iloc[-61:-1].std()
+    # son 5 işlem günü içinde böyle bir düşüş olduysa şüpheli kalır (Yahoo düzeltmesi birkaç gün sürebilir)
+    dvol = r.iloc[-66:-6].std()
+    last5 = r.iloc[-5:]
+    SUSPECT = {t: float(last5[t].min()) for t in adj.columns
+               if t not in cfg["crypto"] and last5[t].min() < -0.03 and last5[t].min() < -4 * dvol[t]}
     if len(adj) < max(cfg["lookbacks"]) + 1:
         raise RuntimeError(f"Yetersiz geçmiş: {len(adj)} gün")
     return adj, close
@@ -297,6 +308,8 @@ def decide(st: dict, adj: pd.DataFrame, close: pd.DataFrame, cfg=CONFIG) -> dict
             if t not in held_rot:
                 st["alt_sayac"].pop(t)
         for t in held_rot:
+            if t in SUSPECT:      # şüpheli veri günü sayaca eklenmez
+                continue
             below = adj[t].iloc[-1] < sma[t]
             st["alt_sayac"][t] = st["alt_sayac"].get(t, 0) + 1 if below else 0
         st["son_sayac_gunu"] = str(last_day.date())
@@ -307,8 +320,12 @@ def decide(st: dict, adj: pd.DataFrame, close: pd.DataFrame, cfg=CONFIG) -> dict
     month_changed = st["son_dengeleme"] is None or st["son_dengeleme"][:7] != str(last_day.date())[:7]
     exits = [t for t in held_rot if st["alt_sayac"].get(t, 0) >= cfg["exit_days"]]
 
+    suspect_held = [t for t in pos if t in SUSPECT]
     if not pos and st["nakit"] > 0:
         reason = "BAŞLANGIÇ"
+    elif month_changed and suspect_held:
+        reason = ("AYLIK — ERTELENDİ: " + ", ".join(suspect_held) +
+                  " için şüpheli veri (olası düzeltilmemiş temettü); veri düzelince yapılacak; işlem yok")
     elif month_changed:
         reason = "AYLIK REBALANCE"
     elif exits:
@@ -428,6 +445,9 @@ def format_report(r: dict, cfg=CONFIG) -> str:
         L.append("Gerçekleşen adet/fiyatları Cloue'ya yaz.")
     else:
         L.append(f"✅ İşlem yok{(' — ' + r['reason']) if r['reason'] else ''}")
+    if SUSPECT:
+        L += ["", "⚠️ Şüpheli tek günlük düşüş (olası düzeltilmemiş temettü; acil çıkış sayacına eklenmedi, "
+                  "sinyal tablosu etkilenmiş olabilir): " + ", ".join(f"{t} {v:+.1%}" for t, v in SUSPECT.items())]
     if STALE:
         L += ["", "⚠️ Gecikmeli veri (son bar ileri dolduruldu): " + ", ".join(f"{t} {d}" for t, d in STALE.items())]
     L += [""] + format_context(r.get("context"))

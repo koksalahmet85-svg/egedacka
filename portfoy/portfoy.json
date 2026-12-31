@@ -9,10 +9,8 @@
     "BIL": 3.6295
   },
   "son_dengeleme": "2026-12-04",
-  "alt_sayac": {
-    "DBMF": 0
-  },
-  "son_sayac_gunu": "2026-12-29",
+  "alt_sayac": {},
+  "son_sayac_gunu": "2026-12-30",
   "yatirilan": 1000.0,
   "birim": 1000.0,
   "zirve_birim": 1.0,
